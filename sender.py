@@ -1,10 +1,21 @@
 import os
 import socket
+import sys
+import time
+
+os.environ["PYTHONUTF8"] = "1"
+
+# Ensure stdout/stderr use UTF-8 encoding
+if sys.stdout.encoding != 'utf-8':
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+if sys.stderr.encoding != 'utf-8':
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+
 from pathlib import Path
 
 from aes_socket_utils import build_data_packet, build_key_packet, encrypt_aes_cbc
 
-SERVER_IP = os.getenv("SERVER_IP", "127.0.0.1")
+SERVER_IP = os.getenv("SERVER_IP", "127.0.0.1").strip()
 DATA_PORT = int(os.getenv("DATA_PORT", "6000"))
 KEY_PORT = int(os.getenv("KEY_PORT", "6001"))
 AES_KEY_SIZE = int(os.getenv("AES_KEY_SIZE", "16"))
@@ -15,11 +26,11 @@ TIMEOUT = float(os.getenv("SOCKET_TIMEOUT", "10"))
 
 
 def get_plaintext() -> bytes:
-    """Read plaintext from INPUT_FILE, MESSAGE, or keyboard input."""
-    if INPUT_FILE:
-        return Path(INPUT_FILE).read_bytes()
+    """Read plaintext from MESSAGE, INPUT_FILE, or keyboard input."""
     if MESSAGE_ENV is not None:
         return MESSAGE_ENV.encode("utf-8")
+    if INPUT_FILE:
+        return Path(INPUT_FILE).read_bytes()
     return input("Nhập bản tin: ").encode("utf-8")
 
 
@@ -27,9 +38,17 @@ def send_packet(host: str, port: int, packet: bytes) -> None:
     """Open one TCP connection and send all bytes."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.settimeout(TIMEOUT)
-        sock.connect((host, port))
-        sock.sendall(packet)
 
+        for _ in range(10):
+            try:
+                sock.connect((host, port))
+                break
+            except (ConnectionRefusedError, ConnectionAbortedError, OSError):
+                time.sleep(0.2)
+        else:
+            raise ConnectionRefusedError(f"Khong the ket noi toi {host}:{port}")
+
+        sock.sendall(packet)
 
 def main() -> None:
     plaintext = get_plaintext()
